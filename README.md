@@ -44,7 +44,8 @@ SERVE=1 ship/web.sh
    This is for Bevy 0.20, which uses winit 0.30.13. If you use another Bevy, look at the patch first.
 4. In your code: what [`example/src/lib.rs`](example/src/lib.rs) marks for iOS and the web, and for Android a
    small cdylib like [`example/android`](example/android).
-5. For the stores, the accounts and keys: [Apple](docs/APPLE.md), [Google Play](docs/ANDROID.md).
+5. For the stores, the accounts and keys: [Apple](docs/APPLE.md), [Google Play](docs/ANDROID.md). The keys go in a
+   `.env` file. [Every setting and environment variable](docs/SETTINGS.md) is in one table.
 
 ## What it takes care of
 
