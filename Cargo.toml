@@ -1,0 +1,20 @@
+[workspace]
+members = ["example", "example/android"]
+# example/android is built for Android only (ship/android.sh)
+default-members = ["example"]
+exclude = ["vendor/winit"]
+resolver = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# The browser's build is downloaded before every play, so it is made small.
+[profile.web]
+inherits = "release"
+strip = "debuginfo"
+opt-level = "s"
+
+# winit with what the stores need: run ship/vendor-winit.sh first.
+[patch.crates-io]
+winit = { path = "vendor/winit" }

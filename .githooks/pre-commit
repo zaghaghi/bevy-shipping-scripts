@@ -1,0 +1,34 @@
+#!/bin/sh
+# Refuses a commit that would put a secret into git: a value from .env, a key file, or
+# something shaped like a key. Bypass only if you are sure: git commit --no-verify
+python3 - <<'PY'
+import re, subprocess, sys
+staged = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+                        capture_output=True, text=True).stdout.split()
+bad = []
+for name in staged:
+    if re.search(r"(^|/)\.env(\.|$)|\.(p8|p12|pem|key|keystore|jks|mobileprovision|provisionprofile)$", name):
+        bad.append(f"{name}: a secret file")
+values = []
+try:
+    for line in open(".env"):
+        m = re.match(r"\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$", line)
+        if m and len(m[2].strip("\"'")) >= 8:
+            values.append((m[1], m[2].strip("\"'")))
+except FileNotFoundError:
+    pass
+shapes = [r"AIza[0-9A-Za-z_-]{30,}", r"sk-[A-Za-z0-9_-]{20,}", r"gh[pousr]_[A-Za-z0-9]{30,}",
+          r"xox[abp]-[A-Za-z0-9-]{10,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"]
+for name in staged:
+    blob = subprocess.run(["git", "show", f":{name}"], capture_output=True).stdout
+    text = blob.decode("utf-8", "replace")
+    for key, value in values:
+        if value in text or value[:24] in text:
+            bad.append(f"{name}: the value of {key} from .env")
+    for shape in shapes:
+        if re.search(shape, text):
+            bad.append(f"{name}: something shaped like a key ({shape})")
+if bad:
+    print("Commit refused, it would put a secret into git:", *bad, sep="\n  ")
+    sys.exit(1)
+PY

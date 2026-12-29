@@ -1,0 +1,15 @@
+[package]
+name = "hello-ship"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# The game is a library: main.rs runs it, and on Android the cdylib in android/ does.
+[dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["2d", "png"] }
+
+# only to hold the screen's orientation, which Bevy has no setting for
+[target.'cfg(target_os = "ios")'.dependencies]
+winit = { version = "0.30", default-features = false }

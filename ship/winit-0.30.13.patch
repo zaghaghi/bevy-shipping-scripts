@@ -1,0 +1,241 @@
+diff -ru a/src/platform_impl/android/mod.rs b/src/platform_impl/android/mod.rs
+--- a/src/platform_impl/android/mod.rs	2026-12-30 00:10:21
++++ b/src/platform_impl/android/mod.rs	2026-12-30 00:10:21
+@@ -140,6 +140,8 @@
+     loop_running: bool,                        // Dispatched `NewEvents<Init>`
+     running: bool,
+     pending_redraw: bool,
++    // Patched: a resize seen while paused (a phone locked at launch), sent once running.
++    pending_resize: bool,
+     cause: StartCause,
+     ignore_volume_keys: bool,
+     combining_accent: Option<char>,
+@@ -189,6 +191,7 @@
+             loop_running: false,
+             running: false,
+             pending_redraw: false,
++            pending_resize: false,
+             cause: StartCause::Init,
+             ignore_volume_keys: attributes.ignore_volume_keys,
+             combining_accent: None,
+@@ -203,7 +206,7 @@
+ 
+         let cause = self.cause;
+         let mut pending_redraw = self.pending_redraw;
+-        let mut resized = false;
++        let mut resized = self.pending_resize;
+ 
+         callback(event::Event::NewEvents(cause), self.window_target());
+ 
+@@ -212,6 +215,8 @@
+ 
+             match event {
+                 MainEvent::InitWindow { .. } => {
++                    // Patched: a new surface may have a new size, so say so.
++                    resized = true;
+                     callback(event::Event::Resumed, self.window_target());
+                 },
+                 MainEvent::TerminateWindow { .. } => {
+@@ -243,6 +248,7 @@
+                     );
+                 },
+                 MainEvent::ConfigChanged { .. } => {
++                    resized = true;
+                     let monitor = MonitorHandle::new(self.android_app.clone());
+                     let old_scale_factor = monitor.scale_factor();
+                     let scale_factor = monitor.scale_factor();
+@@ -330,7 +336,8 @@
+         }
+ 
+         if self.running {
+-            if resized {
++            if resized && self.android_app.native_window().is_some() {
++                resized = false;
+                 let size = if let Some(native_window) = self.android_app.native_window().as_ref() {
+                     let width = native_window.width() as _;
+                     let height = native_window.height() as _;
+@@ -360,6 +367,7 @@
+         callback(event::Event::AboutToWait, self.window_target());
+ 
+         self.pending_redraw = pending_redraw;
++        self.pending_resize = resized;
+     }
+ 
+     fn handle_input_event<F>(
+diff -ru a/src/platform_impl/ios/event_loop.rs b/src/platform_impl/ios/event_loop.rs
+--- a/src/platform_impl/ios/event_loop.rs	2026-12-30 00:10:21
++++ b/src/platform_impl/ios/event_loop.rs	2026-12-30 00:10:21
+@@ -13,7 +13,7 @@
+ };
+ use objc2::rc::Retained;
+ use objc2::{msg_send_id, ClassType};
+-use objc2_foundation::{MainThreadMarker, NSNotificationCenter, NSObject};
++use objc2_foundation::{MainThreadMarker, NSNotificationCenter, NSObject, NSString};
+ use objc2_ui_kit::{
+     UIApplication, UIApplicationDidBecomeActiveNotification,
+     UIApplicationDidEnterBackgroundNotification, UIApplicationDidFinishLaunchingNotification,
+@@ -33,7 +33,7 @@
+ 
+ use super::app_state::{send_occluded_event_for_all_windows, AppState, EventWrapper};
+ use super::notification_center::create_observer;
+-use super::{app_state, monitor, MonitorHandle};
++use super::{app_state, monitor, window, MonitorHandle};
+ 
+ #[derive(Debug)]
+ pub struct ActiveEventLoop {
+@@ -144,6 +144,7 @@
+     //
+     // Though we do still need to keep the observers around to prevent them from being deallocated.
+     _did_finish_launching_observer: Retained<NSObject>,
++    _scene_will_connect_observer: Retained<NSObject>,
+     _did_become_active_observer: Retained<NSObject>,
+     _will_resign_active_observer: Retained<NSObject>,
+     _will_enter_foreground_observer: Retained<NSObject>,
+@@ -186,6 +187,16 @@
+                 app_state::did_finish_launching(mtm);
+             },
+         );
++        let _scene_will_connect_observer = create_observer(
++            &center,
++            // `scene:willConnectToSession:options:`
++            &NSString::from_str("UISceneWillConnectNotification"),
++            move |notification| {
++                if let Some(scene) = unsafe { notification.object() } {
++                    window::attach_to_scene(&scene);
++                }
++            },
++        );
+         let _did_become_active_observer = create_observer(
+             &center,
+             // `applicationDidBecomeActive:`
+@@ -261,6 +272,7 @@
+             receiver,
+             window_target: RootActiveEventLoop { p: ActiveEventLoop { mtm }, _marker: PhantomData },
+             _did_finish_launching_observer,
++            _scene_will_connect_observer,
+             _did_become_active_observer,
+             _will_resign_active_observer,
+             _will_enter_foreground_observer,
+diff -ru a/src/platform_impl/ios/window.rs b/src/platform_impl/ios/window.rs
+--- a/src/platform_impl/ios/window.rs	2026-12-30 00:10:21
++++ b/src/platform_impl/ios/window.rs	2026-12-30 00:10:21
+@@ -1,5 +1,6 @@
+ #![allow(clippy::unnecessary_cast)]
+ 
++use std::cell::RefCell;
+ use std::collections::VecDeque;
+ 
+ use objc2::rc::Retained;
+@@ -80,7 +81,18 @@
+         frame: CGRect,
+         view_controller: &UIViewController,
+     ) -> Retained<Self> {
+-        let this: Retained<Self> = unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
++        // Patched: iOS 27 won't launch an app without the scene life cycle, and a window outside a
++        // scene is never shown. The app's scene connects after `didFinishLaunching`, where
++        // windows are usually made, so until then they wait for it (`attach_to_scene`).
++        let this: Retained<Self> = match connected_window_scene(mtm) {
++            Some(scene) => unsafe { msg_send_id![mtm.alloc(), initWithWindowScene: &*scene] },
++            None => {
++                let this: Retained<Self> =
++                    unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
++                SCENELESS_WINDOWS.with(|windows| windows.borrow_mut().push(this.clone()));
++                this
++            },
++        };
+ 
+         this.setRootViewController(Some(view_controller));
+ 
+@@ -103,6 +115,39 @@
+ 
+     pub(crate) fn id(&self) -> WindowId {
+         (self as *const Self as usize as u64).into()
++    }
++}
++
++thread_local! {
++    // Windows made before the app's scene connected, waiting to be put in it.
++    static SCENELESS_WINDOWS: RefCell<Vec<Retained<WinitUIWindow>>> = RefCell::new(Vec::new());
++}
++
++fn is_window_scene(scene: &AnyObject) -> bool {
++    unsafe { msg_send![scene, isKindOfClass: class!(UIWindowScene)] }
++}
++
++// The app's window scene, once connected (the app has only the one).
++fn connected_window_scene(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
++    let app = UIApplication::sharedApplication(mtm);
++    let scenes: Retained<AnyObject> = unsafe { msg_send_id![&app, connectedScenes] };
++    let scene: Option<Retained<AnyObject>> = unsafe { msg_send_id![&scenes, anyObject] };
++    scene.filter(|scene| is_window_scene(scene))
++}
++
++// `UISceneWillConnectNotification`: the windows made before it go in the scene, filling it.
++pub(crate) fn attach_to_scene(scene: &AnyObject) {
++    if !is_window_scene(scene) {
++        return;
++    }
++    for window in SCENELESS_WINDOWS.with(|windows| windows.take()) {
++        unsafe {
++            let _: () = msg_send![&window, setWindowScene: scene];
++            let space: Retained<AnyObject> = msg_send_id![scene, coordinateSpace];
++            let bounds: CGRect = msg_send![&space, bounds];
++            window.setFrame(bounds);
++        }
++        window.makeKeyAndVisible();
+     }
+ }
+ 
+diff -ru a/src/platform_impl/macos/ffi.rs b/src/platform_impl/macos/ffi.rs
+--- a/src/platform_impl/macos/ffi.rs	2026-12-30 00:10:21
++++ b/src/platform_impl/macos/ffi.rs	2026-12-30 00:10:21
+@@ -10,8 +10,6 @@
+ use core_foundation::uuid::CFUUIDRef;
+ use core_graphics::base::CGError;
+ use core_graphics::display::{CGDirectDisplayID, CGDisplayConfigRef};
+-use objc2::ffi::NSInteger;
+-use objc2::runtime::AnyObject;
+ 
+ pub type CGDisplayFadeInterval = f32;
+ pub type CGDisplayReservationInterval = f32;
+@@ -117,13 +115,8 @@
+     pub fn CGDisplayModeRetain(mode: CGDisplayModeRef);
+     pub fn CGDisplayModeRelease(mode: CGDisplayModeRef);
+ 
+-    // Wildly used private APIs; Apple uses them for their Terminal.app.
+-    pub fn CGSMainConnectionID() -> *mut AnyObject;
+-    pub fn CGSSetWindowBackgroundBlurRadius(
+-        connection_id: *mut AnyObject,
+-        window_id: NSInteger,
+-        radius: i64,
+-    ) -> i32;
++    // Patched: the private CGS blur APIs are removed; the App Store
++    // rejects a binary that references them.
+ }
+ 
+ mod core_video {
+diff -ru a/src/platform_impl/macos/window_delegate.rs b/src/platform_impl/macos/window_delegate.rs
+--- a/src/platform_impl/macos/window_delegate.rs	2026-12-30 00:10:21
++++ b/src/platform_impl/macos/window_delegate.rs	2026-12-30 00:10:21
+@@ -887,18 +887,9 @@
+         self.window().setBackgroundColor(Some(&color));
+     }
+ 
+-    pub fn set_blur(&self, blur: bool) {
+-        // NOTE: in general we want to specify the blur radius, but the choice of 80
+-        // should be a reasonable default.
+-        let radius = if blur { 80 } else { 0 };
+-        let window_number = unsafe { self.window().windowNumber() };
+-        unsafe {
+-            ffi::CGSSetWindowBackgroundBlurRadius(
+-                ffi::CGSMainConnectionID(),
+-                window_number,
+-                radius,
+-            );
+-        }
++    pub fn set_blur(&self, _blur: bool) {
++        // Patched: a no-op. Upstream calls the private
++        // CGSSetWindowBackgroundBlurRadius, which the App Store rejects.
+     }
+ 
+     pub fn set_visible(&self, visible: bool) {

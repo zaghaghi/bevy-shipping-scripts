@@ -1,0 +1,28 @@
+# secrets: never in git
+.env
+.env.*
+*.p8
+*.p12
+*.pem
+*.key
+*.keystore
+*.jks
+*.mobileprovision
+*.provisionprofile
+
+target/
+dist/
+# made by ship/vendor-winit.sh
+vendor/
+
+# put in place by ship/android.sh
+ship/android/app/src/main/jniLibs/
+ship/android/app/src/main/assets/
+ship/android/app/src/main/res/mipmap-*dpi/
+ship/android/.gradle/
+ship/android/build/
+ship/android/app/build/
+ship/android/local.properties
+
+__pycache__/
+.DS_Store

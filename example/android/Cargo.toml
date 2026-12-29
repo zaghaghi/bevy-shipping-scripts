@@ -1,0 +1,15 @@
+# The game in the shared library that Android's GameActivity loads (ship/android).
+[package]
+name = "hello-ship-android"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hello-ship = { path = ".." }
+bevy = { version = "=0.20.1", default-features = false, features = ["android-game-activity"] }

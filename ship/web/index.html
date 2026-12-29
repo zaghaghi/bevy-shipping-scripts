@@ -1,0 +1,88 @@
+<!doctype html>
+<!-- The page round the game: it loads the game with a bar, and starts it on a tap, since browsers
+     allow sound and full screen only after one. The game draws in the canvas #game. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>@NAME@</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #0b0d10; color: #eee; font-family: system-ui, sans-serif;
+    /* a finger held on the game must not scroll, zoom, select or call up a menu */
+    touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  #stage { position: fixed; inset: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); overflow: hidden; }
+  canvas { display: block; outline: none; touch-action: none; }
+  #cover { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: #0b0d10; }
+  #bar { width: min(280px, 60vw); height: 3px; background: #ffffff33; }
+  #bar i { display: block; height: 100%; width: 0; background: #fff; }
+  button { font: inherit; font-size: 20px; min-height: 52px; padding: 8px 36px; border: 2px solid #fff; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="game" tabindex="0"></canvas></div>
+<div id="cover">
+  <h1>@NAME@</h1>
+  <div id="bar" role="progressbar" aria-label="Loading"><i></i></div>
+  <button id="begin" hidden>Play</button>
+  <p id="wrong" hidden></p>
+</div>
+<script type="module">
+  import init from "./game.js";
+
+  const $ = (id) => document.getElementById(id);
+  const fail = (text) => {
+    $("cover").hidden = false;
+    $("bar").hidden = $("begin").hidden = true;
+    $("wrong").hidden = false;
+    $("wrong").textContent = text;
+  };
+  for (const e of ["contextmenu", "selectstart", "dragstart", "gesturestart"])
+    document.addEventListener(e, (t) => t.preventDefault());
+
+  async function load() {
+    const answer = await fetch("game_bg.wasm");
+    if (!answer.ok) throw new Error(`the game could not be loaded (${answer.status})`);
+    const whole = Number("@WASM_BYTES@") || 0;
+    let had = 0;
+    const counted = answer.body.pipeThrough(new TransformStream({
+      transform(part, on) {
+        had += part.byteLength;
+        if (whole) $("bar").firstElementChild.style.width = `${Math.min(100, (had / whole) * 100)}%`;
+        on.enqueue(part);
+      },
+    }));
+    return WebAssembly.compileStreaming(new Response(counted, { headers: { "Content-Type": "application/wasm" } }));
+  }
+
+  if (!document.createElement("canvas").getContext("webgl2")) {
+    fail("This browser cannot draw the game: it needs WebGL 2.");
+  } else {
+    load().then((module) => {
+      $("bar").hidden = true;
+      $("begin").hidden = false;
+      $("begin").focus();
+      $("begin").addEventListener("click", async () => {
+        $("cover").hidden = true;
+        // a phone fills its screen at once; an iPhone's Safari does not allow it to any page
+        if (matchMedia("(pointer: coarse)").matches)
+          document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+        try {
+          await init({ module_or_path: module });
+        } catch (e) {
+          // winit leaves by throwing: this is how the game starts, not an error
+          if (!String(e).includes("Using exceptions for control flow")) {
+            console.error(e);
+            return fail("The game could not start. Reloading the page may help.");
+          }
+        }
+        $("game").focus();
+      }, { once: true });
+    }).catch((e) => { console.error(e); fail(`Something went wrong: ${e.message}.`); });
+  }
+</script>
+</body>
+</html>
