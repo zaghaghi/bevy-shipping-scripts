@@ -6,7 +6,7 @@ They live in three places.
 Its name, bundle id, crate, icon, oldest systems. Not secret: commit it. Each line has its explanation there.
 
 ## `.env`: your keys
-Secret: git must ignore it. Copy `env.example` to `.env` beside `ship.conf`. A variable already in the environment wins over
+Secret: git must ignore it. Copy `env.example` to `.env` beside `ship.conf`, and `chmod 600 .env`. A variable already in the environment wins over
 the file, so on a build server you can set them there and have no `.env`.
 
 **You need no `.env`** for the simulator, a Mac app for yourself, the web, or an Android `.apk`.

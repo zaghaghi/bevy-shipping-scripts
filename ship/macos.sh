@@ -27,6 +27,7 @@ for arch in aarch64 $([[ ${UNIVERSAL:-0} == 1 ]] && echo x86_64); do
 done
 lipo -create -output "$EXE" $built
 no_private_api "$EXE"
+no_home_path "$EXE"
 
 # Bevy looks for assets/ beside the executable, but codesign takes everything there for code. So the
 # folder is in Resources, where it belongs, and a link leads to it.
@@ -95,6 +96,7 @@ if [[ $STORE == 1 ]]; then
 ENT
   INSTALLER=$(security find-identity -v | awk -F'"' '/Mac Developer Installer|Mac Installer Distribution/ {print $2; exit}')
   [[ -n $INSTALLER ]] || { echo "No Mac Installer Distribution identity in the keychain." >&2; exit 1; }
+  clean_app "$APP"
   codesign --force --timestamp --sign "$(profile_identity "$WORK/profile.plist")" --entitlements "$WORK/entitlements.plist" "$APP"
   codesign --verify --strict "$APP"
   PKG="target/dist/macos/$SLUG-$VERSION-$BUILD.pkg"
@@ -104,6 +106,7 @@ ENT
   exit 0
 fi
 
+clean_app "$APP"
 if [[ $IDENTITY == - ]]; then
   codesign --force --sign - "$APP"
 else

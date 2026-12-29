@@ -33,6 +33,7 @@ $(ios_screen_plist)
 </dict>
 </plist>
 PLIST
+clean_app "$APP"
 codesign --force --sign - "$APP"
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null

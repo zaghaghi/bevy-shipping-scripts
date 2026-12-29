@@ -11,6 +11,15 @@ features=(${CARGO_FEATURES:+--features} $CARGO_FEATURES)
 # A text as XML wants it, for the names in a plist.
 xml() { local s=${1//&/&amp;}; s=${s//</&lt;}; print -r -- "${s//>/&gt;}" }
 
+# rustc writes the paths of source files into the binary, your user name among them. This takes them out.
+export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$HOME= --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD="
+no_home_path() {
+  if grep -aqF "$HOME/" "$1"; then echo "a path of this computer is in $1" >&2; exit 1; fi
+}
+
+# Before signing: what Finder and the browser leave on files (.DS_Store, where a picture came from).
+clean_app() { find "$1" -name .DS_Store -delete; xattr -cr "$1" }
+
 # App Review rejects private APIs (guideline 2.5.1). CGShieldingWindowLevel is a public one.
 no_private_api() {
   local found=$(nm -u "$1" | grep -E '_CGS[A-Z]' | grep -v _CGShieldingWindowLevel)

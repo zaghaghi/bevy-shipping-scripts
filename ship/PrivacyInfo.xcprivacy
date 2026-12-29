@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The App Store privacy manifest (bundle-ios.sh and bundle-macos.sh copy it in
+<!-- The App Store privacy manifest (ship/ios.sh and ship/macos.sh copy it in
      with STORE=1). The game collects nothing and tracks no one. It names the
      "required reason" APIs that Rust's std and the engine call: the clock since
      boot (std::time::Instant, frame timing) and file timestamps (the settings

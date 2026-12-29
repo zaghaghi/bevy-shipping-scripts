@@ -28,8 +28,9 @@ SERVE=1 ship/web.sh
 
 ## In your game
 
-1. Copy `ship/`, `ship.conf` and `env.example` next to your `Cargo.toml`, and add the lines of this
+1. Copy `ship/`, `.githooks/`, `ship.conf` and `env.example` next to your `Cargo.toml`, and add the lines of this
    repository's `.gitignore` to yours. **The `.env` you will make holds keys: git must ignore it.**
+   Then `git config core.hooksPath .githooks` turns on a check that refuses a commit with a key in it.
 2. Fill in `ship.conf`: the game's name, its bundle id, its crate, its icon.
 3. Run `ship/vendor-winit.sh`, and add to your workspace's `Cargo.toml`:
 
@@ -57,7 +58,7 @@ SERVE=1 ship/web.sh
 - **The Mac's menu**, which must say your game's name and not your crate's.
 - **Assets on the Mac**, where Bevy looks for them and codesign accepts them.
 - **An Android activity that is never restarted**, which would hang the game.
-- **Your user name**, which rustc writes into a wasm file, and which these take out.
+- **Your user name**, which rustc writes into every binary with the paths of your source files, and which these take out.
 
 ## What you need
 

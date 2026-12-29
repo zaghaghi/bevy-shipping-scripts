@@ -9,6 +9,11 @@
 *.jks
 *.mobileprovision
 *.provisionprofile
+*.cer
+*.certSigningRequest
+# a service account's key, as Google names the download, or as env.example does
+key.json
+*service-account*.json
 
 target/
 dist/

@@ -10,6 +10,8 @@
 source "${0:A:h}/common.sh"
 setting=$(python3 ship/android-env.py) || exit 1
 eval "$setting"
+# the upload key is for Gradle and the store only: no crate's build script gets to see it
+typeset +x ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_KEYSTORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS
 set -e
 parts=(${(s:.:)VERSION})
 code=$(( parts[1] * 1000000 + parts[2] * 10000 + parts[3] * 100 + ${BUILD:-1} ))
@@ -32,11 +34,11 @@ for d in mdpi:108 hdpi:162 xhdpi:216 xxhdpi:324 xxxhdpi:432; do
   sips -p $px $px --padColor ${ANDROID_ICON_COLOR#\#} $to/ic_launcher_foreground.png >/dev/null
 done
 rm -rf $app/jniLibs $app/assets
-[[ -z $ASSETS ]] || cp -R "$ASSETS" $app/assets
+[[ -z $ASSETS ]] || { cp -R "$ASSETS" $app/assets; find $app/assets -name .DS_Store -delete; }
 targets=(); for a in $abis; do targets+=(-t $a); done
 cargo ndk $targets --platform 28 -o $app/jniLibs build --release -p $ANDROID_PACKAGE $features
 # whatever your crate is called, the app loads libgame.so
-for a in $abis; do mv $app/jniLibs/$a/lib${ANDROID_PACKAGE//-/_}.so $app/jniLibs/$a/libgame.so; done
+for a in $abis; do mv $app/jniLibs/$a/lib${ANDROID_PACKAGE//-/_}.so $app/jniLibs/$a/libgame.so; no_home_path $app/jniLibs/$a/libgame.so; done
 
 case $ORIENTATION in landscape) turn=sensorLandscape ;; portrait) turn=portrait ;; *) turn=fullUser ;; esac
 props=("-PappId=$BUNDLE_ID" "-PappName=$APP_NAME" "-PversionName=$VERSION" "-PversionCode=$code"
@@ -44,6 +46,7 @@ props=("-PappId=$BUNDLE_ID" "-PappName=$APP_NAME" "-PversionName=$VERSION" "-Pve
 mkdir -p target/dist/android
 cd ship/android
 if [[ -n $STORE ]]; then
+  export ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_KEYSTORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS
   ./gradlew -q bundleRelease $props
   out=target/dist/android/$SLUG-$VERSION-$code.aab
   cp app/build/outputs/bundle/release/app-release.aab "$ROOT/$out"

@@ -3,22 +3,23 @@
 # something shaped like a key. Bypass only if you are sure: git commit --no-verify
 python3 - <<'PY'
 import re, subprocess, sys
-staged = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
-                        capture_output=True, text=True).stdout.split()
+staged = subprocess.run(["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
+                        capture_output=True, text=True).stdout.split("\0")[:-1]
 bad = []
 for name in staged:
-    if re.search(r"(^|/)\.env(\.|$)|\.(p8|p12|pem|key|keystore|jks|mobileprovision|provisionprofile)$", name):
+    if re.search(r"(^|/)\.env(\.|$)|\.(p8|p12|pem|key|keystore|jks|mobileprovision|provisionprofile)$", name, re.I):
         bad.append(f"{name}: a secret file")
 values = []
 try:
     for line in open(".env"):
-        m = re.match(r"\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$", line)
+        m = re.match(r"\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$", line)
         if m and len(m[2].strip("\"'")) >= 8:
             values.append((m[1], m[2].strip("\"'")))
 except FileNotFoundError:
     pass
 shapes = [r"AIza[0-9A-Za-z_-]{30,}", r"sk-[A-Za-z0-9_-]{20,}", r"gh[pousr]_[A-Za-z0-9]{30,}",
-          r"xox[abp]-[A-Za-z0-9-]{10,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"]
+          r"xox[abp]-[A-Za-z0-9-]{10,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+          r"LS0tLS1CRUdJTi[A-Za-z0-9+/]{20,}"]  # the same, or a certificate, in base64
 for name in staged:
     blob = subprocess.run(["git", "show", f":{name}"], capture_output=True).stdout
     text = blob.decode("utf-8", "replace")

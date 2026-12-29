@@ -12,11 +12,9 @@ profile=$(grep -q '^\[profile\.web\]' Cargo.toml && echo web || echo release)
 rustup target add wasm32-unknown-unknown 2>/dev/null
 want=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
 if [[ $($tools/bin/wasm-bindgen --version 2>/dev/null) != "wasm-bindgen $want" ]]; then
-  cargo install wasm-bindgen-cli --version $want --locked --force --root $tools --target-dir $tools/build
+  RUSTFLAGS= cargo install wasm-bindgen-cli --version $want --locked --force --root $tools --target-dir $tools/build
 fi
 
-# rustc writes the paths of your source files into the binary, your user name among them
-export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$PWD= --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$HOME="
 cargo build -p $CARGO_PACKAGE --bin $CARGO_BIN $features --target wasm32-unknown-unknown --profile $profile
 rm -rf $out && mkdir -p $out
 $tools/bin/wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
@@ -30,7 +28,7 @@ if [[ -z $FAST ]]; then
   $tools/bin/wasm-opt -Os --strip-debug --strip-producers $allowed $wasm -o $wasm.small
   mv $wasm.small $wasm
 fi
-if grep -aq "$HOME" $wasm; then echo "a path of this computer is in the binary" >&2; exit 1; fi
+no_home_path $wasm
 
 [[ -z $ASSETS ]] || cp -R "$ASSETS" $out/assets
 # the size unpacked, for the loading bar: a server sends it compressed and tells only that size
@@ -40,6 +38,7 @@ page, out, name, size = sys.argv[1:]
 text = pathlib.Path(page).read_text()
 pathlib.Path(out).write_text(text.replace("@NAME@", html.escape(name)).replace("@WASM_BYTES@", size))
 PY
-rm -f $zip && (cd $out && zip -qr -9 ../${zip:t} .)
+find $out -name .DS_Store -delete
+rm -f $zip && (cd $out && zip -qrX -9 ../${zip:t} .)
 ls -lh $wasm $zip
-if [[ -n $SERVE ]]; then echo "http://localhost:8000"; python3 -m http.server 8000 -d $out; fi
+if [[ -n $SERVE ]]; then echo "http://localhost:8000"; python3 -m http.server 8000 --bind 127.0.0.1 -d $out; fi

@@ -76,6 +76,7 @@ APP="target/dist/ios/$APP_NAME.app"
 rm -rf "$APP" && mkdir -p "$APP"
 cp "$TARGET/aarch64-apple-ios/release/$CARGO_BIN" "$APP/$CARGO_BIN"
 no_private_api "$APP/$CARGO_BIN"
+no_home_path "$APP/$CARGO_BIN"
 [[ -z $ASSETS ]] || cp -R "$ASSETS" "$APP/assets"
 for f in ${=LICENCES}; do cp "$f" "$APP/"; done
 cp "$PROFILE" "$APP/embedded.mobileprovision"
@@ -129,6 +130,7 @@ $(ios_screen_plist)
 </plist>
 PLIST
 /usr/libexec/PlistBuddy -c "Merge $WORK/icon.plist" "$APP/Info.plist" >/dev/null
+clean_app "$APP"
 codesign --force --sign "$IDENTITY" --entitlements "$WORK/entitlements.plist" "$APP"
 codesign --verify --strict "$APP"
 echo "built and signed: $APP ($VERSION, build $BUILD)"
